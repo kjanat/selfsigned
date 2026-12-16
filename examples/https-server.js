@@ -1,5 +1,5 @@
-const https = require('https');
-const selfsigned = require('../');
+import https from 'node:https';
+import selfsigned from 'selfsigned';
 
 async function main() {
   // Generate a self-signed certificate

@@ -1,9 +1,9 @@
-var { assert } = require('chai');
-var crypto = require('crypto');
+import { rejects } from 'node:assert/strict';
+import { assert } from 'chai';
+import crypto from 'node:crypto';
+import { generate } from 'selfsigned';
 
 describe('EC keys', function () {
-  var generate = require('../index').generate;
-
   it('should generate EC certificate with P-256 curve (default)', async function () {
     var pems = await generate(null, { keyType: 'ec' });
 
@@ -65,25 +65,12 @@ describe('EC keys', function () {
     assert.isTrue(isValid, 'EC public key should verify signature from EC private key');
   });
 
-  it('should support EC with sha256 algorithm', async function () {
-    var pems = await generate(null, { keyType: 'ec', algorithm: 'sha256' });
-
-    const cert = new crypto.X509Certificate(pems.cert);
-    assert.ok(cert.publicKey, 'can generate EC cert with sha256');
-  });
-
-  it('should support EC with sha384 algorithm', async function () {
-    var pems = await generate(null, { keyType: 'ec', curve: 'P-384', algorithm: 'sha384' });
-
-    const cert = new crypto.X509Certificate(pems.cert);
-    assert.ok(cert.publicKey, 'can generate EC cert with sha384');
-  });
-
-  it('should support EC with sha512 algorithm', async function () {
-    var pems = await generate(null, { keyType: 'ec', curve: 'P-521', algorithm: 'sha512' });
-
-    const cert = new crypto.X509Certificate(pems.cert);
-    assert.ok(cert.publicKey, 'can generate EC cert with sha512');
+  it('rejects explicit digests even when they match the EC signing curve', async function () {
+    for (const [curve, algorithm] of [['P-256', 'sha256'], ['P-384', 'sha384'], ['P-521', 'sha512']]) {
+      await rejects(generate(null, { keyType: 'ec', curve, algorithm }), {
+        name: 'TypeError', message: 'algorithm is only valid for RSA signing keys'
+      });
+    }
   });
 
   it('should generate EC client certificate', async function () {
@@ -114,8 +101,6 @@ describe('EC keys', function () {
     const firstPems = await generate(null, { keyType: 'ec', curve: 'P-256' });
 
     const secondPems = await generate(null, {
-      keyType: 'ec',
-      curve: 'P-256',
       keyPair: {
         privateKey: firstPems.private,
         publicKey: firstPems.public

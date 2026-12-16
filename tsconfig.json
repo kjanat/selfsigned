@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ES2023",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "declaration": true,
+    "noEmitOnError": true,
+    "outDir": "dist"
+  },
+  "files": ["index.ts", "pkcs7.ts"]
+}

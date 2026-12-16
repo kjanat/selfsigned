@@ -1,8 +1,8 @@
-const https = require('https');
-const fs = require('fs');
-const path = require('path');
-const { execSync } = require('child_process');
-const selfsigned = require('../');
+import https from 'node:https';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+import selfsigned from 'selfsigned';
 
 async function main() {
   // Get mkcert's CAROOT path
@@ -37,7 +37,6 @@ async function main() {
   ], {
     days: 365,
     keySize: 2048,
-    algorithm: 'sha256',
     ca: {
       key: caKey,
       cert: caCert

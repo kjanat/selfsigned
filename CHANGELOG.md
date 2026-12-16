@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### ⚠️ Breaking Changes
+
+- **Minimum Node.js version** raised from 18 to 22.12.0.
+- RSA signing now defaults to SHA-256. SHA-1 signing has been removed.
+- Supplying `algorithm` with an EC signing key throws a `TypeError`. The curve determines the hash.
+- When supplying `keyPair`, omit `keyType`, `keySize` and `curve`.
+- Server and client certificates reject `curve` for RSA and `keySize` for EC.
+- `generate()` rejects mismatched keys and invalid subject names and SANs.
+
+### Changed
+
+- Restored `days` for server certificates and added `clientCertificate.days`.
+  Setting both `days` and `notAfterDate` on the same certificate throws a `TypeError`.
+- Both entry points now use native ES modules.
+- Basic constraints default to critical. Certificate-signing CAs require it.
+- Replaced `@peculiar/x509` and `pkijs` with [micro509](https://github.com/kjanat/micro509).
+
 ## [5.0.0] - 2025-11-26
 
 ### 🚀 Major Rewrite

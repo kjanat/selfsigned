@@ -1,9 +1,8 @@
-var { assert } = require('chai');
-var crypto = require('crypto');
+import { assert } from 'chai';
+import crypto from 'node:crypto';
+import { generate } from 'selfsigned';
 
 describe('CA signing', function () {
-  var generate = require('../index').generate;
-
   it('should generate certificate signed by provided CA', async function () {
     // First generate a self-signed CA certificate
     const ca = await generate([

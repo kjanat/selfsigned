@@ -10,14 +10,14 @@ npm install selfsigned
 
 ## Requirements
 
-- **Node.js >= 15.6.0** (for native WebCrypto support)
+- **Node.js >= 22.12.0**
 
 ## Usage
 
-**Version 5.0 is async-only.** The `generate()` function now returns a Promise.
+`generate()` returns a Promise.
 
 ```js
-const selfsigned = require('selfsigned');
+import selfsigned from 'selfsigned';
 
 const attrs = [{ name: 'commonName', value: 'contoso.com' }];
 const pems = await selfsigned.generate(attrs);
@@ -37,14 +37,15 @@ console.log(pems);
 
 ## Options
 
+Use `keySize` for RSA or `curve` for EC. Client certificates inherit the main key type and EC curve unless you override them.
+
 ```js
 const pems = await selfsigned.generate(null, {
   keyType: 'rsa', // key type: 'rsa' or 'ec' (default: 'rsa')
   keySize: 2048, // the size for the private key in bits (default: 2048, RSA only)
-  curve: 'P-256', // elliptic curve: 'P-256', 'P-384', or 'P-521' (default: 'P-256', EC only)
   notBeforeDate: new Date(), // start of certificate validity (default: now)
-  notAfterDate: new Date('2026-01-01'), // end of certificate validity (default: notBeforeDate + 365 days)
-  algorithm: 'sha256', // sign the certificate with specified algorithm (default: 'sha1')
+  notAfterDate: new Date('2030-01-01'), // end of certificate validity (default: notBeforeDate + 365 days)
+  algorithm: 'sha256', // RSA signing algorithm (default: 'sha256')
   extensions: [{ name: 'basicConstraints', cA: true }], // certificate extensions array
   clientCertificate: true, // generate client cert (default: false) - can also be an options object
   ca: { key: '...', cert: '...' }, // CA key and cert for signing (default: self-signed)
@@ -58,13 +59,15 @@ Use `notBeforeDate` and `notAfterDate` to control certificate validity:
 
 ```js
 // Using date-fns
-const { addDays, addYears } = require('date-fns');
+import { addDays } from 'date-fns';
 
 const pems = await selfsigned.generate(null, {
   notBeforeDate: new Date(),
   notAfterDate: addDays(new Date(), 30) // Valid for 30 days
 });
+```
 
+```js
 // Or with vanilla JS
 const notBefore = new Date();
 const notAfter = new Date(notBefore);
@@ -76,12 +79,15 @@ const pems = await selfsigned.generate(null, {
 });
 ```
 
+For each server or client certificate, set either `notAfterDate` or `days`. Omit both for 365 days.
+
 ### Supported Algorithms
 
-- `sha1` (default)
-- `sha256`
-- `sha384`
-- `sha512`
+Set `algorithm` only when the signing key is RSA. For CA-signed certificates, check the CA key. For client certificates, check the main key.
+
+- `sha256` (default for RSA, automatic for P-256)
+- `sha384` (optional for RSA, automatic for P-384)
+- `sha512` (optional for RSA, automatic for P-521)
 
 ### Custom Extensions
 
@@ -122,7 +128,7 @@ const pems = await selfsigned.generate(
   name: 'basicConstraints',
   cA: true,                    // is this a CA certificate?
   pathLenConstraint: 0,        // max depth of valid cert chain (optional)
-  critical: true               // mark as critical extension
+  critical: true               // required for certificate-signing CAs
 }
 ```
 
@@ -151,7 +157,8 @@ const pems = await selfsigned.generate(
   clientAuth: true,           // TLS client authentication
   codeSigning: true,
   emailProtection: true,
-  timeStamping: true
+  timeStamping: true,
+  ocspSigning: true
 }
 ```
 
@@ -200,8 +207,7 @@ const pems = await selfsigned.generate(null, { keyType: 'ec', curve: 'P-384' });
 // Generate EC certificate with P-521 curve and SHA-512
 const pems = await selfsigned.generate(null, {
   keyType: 'ec',
-  curve: 'P-521',
-  algorithm: 'sha512'
+  curve: 'P-521'
 });
 ```
 
@@ -210,7 +216,7 @@ const pems = await selfsigned.generate(null, {
 - `P-384` - 192-bit security
 - `P-521` - 256-bit security, strongest
 
-EC keys work with all other options including `clientCertificate`, `passphrase`, `ca`, and `keyPair`:
+EC keys also work with `clientCertificate`, `passphrase`, `ca`, and `keyPair`:
 
 ```js
 // EC certificate with encrypted private key
@@ -227,8 +233,6 @@ const pems = await selfsigned.generate(null, {
 
 // Reuse existing EC key pair
 const pems = await selfsigned.generate(null, {
-  keyType: 'ec',
-  curve: 'P-256',
   keyPair: {
     publicKey: existingPublicKey,
     privateKey: existingPrivateKey
@@ -238,7 +242,7 @@ const pems = await selfsigned.generate(null, {
 
 ### Using Your Own Keys
 
-You can avoid key pair generation by specifying your own keys:
+To reuse your own keys, pass `keyPair` and omit `keyType`, `keySize` and `curve`:
 
 ```js
 const pems = await selfsigned.generate(null, {
@@ -267,7 +271,8 @@ const pems = await selfsigned.generate(null, {
 To use the encrypted key, provide the passphrase:
 
 ```js
-const crypto = require('crypto');
+import crypto from 'node:crypto';
+import https from 'node:https';
 
 // Decrypt the key
 const privateKey = crypto.createPrivateKey({
@@ -276,7 +281,6 @@ const privateKey = crypto.createPrivateKey({
 });
 
 // Or use directly with HTTPS server
-const https = require('https');
 https.createServer({
   key: pems.private,
   passphrase: 'my-secret-passphrase',
@@ -289,13 +293,12 @@ https.createServer({
 You can generate certificates signed by an existing Certificate Authority instead of self-signed certificates. This is useful for development environments where you want browsers to trust your certificates.
 
 ```js
-const fs = require('fs');
-const selfsigned = require('selfsigned');
+import fs from 'node:fs';
+import selfsigned from 'selfsigned';
 
 const pems = await selfsigned.generate([
   { name: 'commonName', value: 'localhost' }
 ], {
-  algorithm: 'sha256',
   ca: {
     key: fs.readFileSync('/path/to/ca.key', 'utf8'),
     cert: fs.readFileSync('/path/to/ca.crt', 'utf8')
@@ -318,11 +321,11 @@ The generated certificate will be signed by the provided CA and will include:
 - **Browsers trust the certificates automatically** - no security warnings during development
 
 ```js
-const https = require('https');
-const fs = require('fs');
-const path = require('path');
-const { execSync } = require('child_process');
-const selfsigned = require('selfsigned');
+import https from 'node:https';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+import selfsigned from 'selfsigned';
 
 // Get mkcert's CA (requires: brew install mkcert && mkcert -install)
 const caroot = execSync('mkcert -CAROOT', { encoding: 'utf8' }).trim();
@@ -330,7 +333,6 @@ const caroot = execSync('mkcert -CAROOT', { encoding: 'utf8' }).trim();
 const pems = await selfsigned.generate([
   { name: 'commonName', value: 'localhost' }
 ], {
-  algorithm: 'sha256',
   ca: {
     key: fs.readFileSync(path.join(caroot, 'rootCA-key.pem'), 'utf8'),
     cert: fs.readFileSync(path.join(caroot, 'rootCA.pem'), 'utf8')
@@ -391,10 +393,9 @@ const pems = await selfsigned.generate(null, {
     cn: 'jdoe',                              // common name (default: 'John Doe jdoe123')
     keyType: 'rsa',                          // key type: 'rsa' or 'ec' (default: inherits from parent)
     keySize: 4096,                           // key size in bits (default: 2048, RSA only)
-    curve: 'P-256',                          // elliptic curve (default: 'P-256', EC only)
-    algorithm: 'sha256',                     // signature algorithm (default: inherits from parent or 'sha1')
+    algorithm: 'sha256',                     // RSA signing algorithm (default: inherits from parent or 'sha256')
     notBeforeDate: new Date(),               // validity start (default: now)
-    notAfterDate: new Date('2026-01-01')     // validity end (default: notBeforeDate + 1 year)
+    notAfterDate: new Date('2030-01-01')     // validity end (default: notBeforeDate + 365 days)
   }
 });
 ```
@@ -412,8 +413,8 @@ const pems = await selfsigned.generate(null, {
 PKCS#7 formatting is available through a separate module for better tree-shaking:
 
 ```js
-const selfsigned = require('selfsigned');
-const { createPkcs7 } = require('selfsigned/pkcs7');
+import selfsigned from 'selfsigned';
+import { createPkcs7 } from 'selfsigned/pkcs7';
 
 const pems = await selfsigned.generate(attrs);
 const pkcs7 = createPkcs7(pems.cert);
@@ -427,19 +428,18 @@ const pems = await selfsigned.generate(null, { clientCertificate: true });
 const clientPkcs7 = createPkcs7(pems.clientcert);
 ```
 
+## Migration from v5.x
+
+1. **Node.js** — Use Node.js 22.12.0 or later.
+2. **ES modules** — Both `selfsigned` and `selfsigned/pkcs7` now use native ES modules.
+3. **Signing** — Remove `algorithm: 'sha1'`. RSA defaults to SHA-256. Omit `algorithm` for [EC signatures](#supported-algorithms).
+4. **Validation** — Use matching keys and omit trailing dots from DNS names.
+5. **Validity** — You can use `days` instead of `notAfterDate`, including in `clientCertificate`.
+6. **Dependencies** — [micro509](https://github.com/kjanat/micro509) replaces `@peculiar/x509` and `pkijs`.
+
 ## Migration from v4.x
 
-Version 5.0 introduces breaking changes:
-
-### Breaking Changes
-
-1. **Async-only API**: The `generate()` function is now async and returns a Promise. Synchronous generation is no longer supported.
-2. **No callback support**: Callbacks have been removed. Use `async`/`await` or `.then()`.
-3. **Minimum Node.js version**: Now requires Node.js >= 15.6.0 (was >= 10).
-4. **Dependencies**: Replaced `node-forge` with `@peculiar/x509` and `pkijs` (66% smaller bundle size).
-5. **`days` option removed**: Use `notAfterDate` instead. Default validity is 365 days from `notBeforeDate`.
-
-### Migration Examples
+Since v5.0, `generate()` returns a Promise. Replace synchronous calls and callbacks with `await` or `.then()`.
 
 **Old (v4.x):**
 ```js
@@ -453,7 +453,7 @@ selfsigned.generate(attrs, { days: 365 }, function(err, pems) {
 });
 ```
 
-**New (v5.x):**
+**New:**
 ```js
 // Async/await (default 365 days validity)
 const pems = await selfsigned.generate(attrs);
@@ -461,7 +461,7 @@ const pems = await selfsigned.generate(attrs);
 // Custom validity with notAfterDate
 const notAfter = new Date();
 notAfter.setDate(notAfter.getDate() + 30); // 30 days
-const pems = await selfsigned.generate(attrs, { notAfterDate: notAfter });
+const shortLived = await selfsigned.generate(attrs, { notAfterDate: notAfter });
 
 // Or with .then()
 selfsigned.generate(attrs)

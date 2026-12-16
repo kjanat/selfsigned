@@ -1,14 +1,15 @@
-var { assert } = require('chai');
-var fs         = require('fs');
-var { promisify } = require('util');
-var exec       = promisify(require('child_process').exec);
-var crypto     = require('crypto');
+import { rejects } from 'node:assert/strict';
+import { exec as execCallback, execSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { promisify } from 'node:util';
+import { assert } from 'chai';
+import { generate } from 'selfsigned';
+import { createPkcs7 } from 'selfsigned/pkcs7';
+
+const exec = promisify(execCallback);
 
 describe('generate', function () {
-
-  var generate = require('../index').generate;
-  var { createPkcs7 } = require('../pkcs7');
-
   it('should work without attrs/options', async function () {
     var pems = await generate();
     assert.ok(!!pems.private, 'has a private key');
@@ -65,11 +66,11 @@ describe('generate', function () {
     );
   });
 
-  it('should support sha1 algorithm', async function () {
-    var pems_sha1 = await generate(null, { algorithm: 'sha1' });
-    const cert = new crypto.X509Certificate(pems_sha1.cert);
-    // SHA-1 with RSA signature
-    assert.ok(cert.publicKey, 'can generate sha1 certs');
+  it('rejects SHA-1 signing for main and client certificates', async function () {
+    for (const algorithm of ['sha1', 'SHA-1', 'unknown']) {
+      await rejects(generate(null, { algorithm }), /Unsupported signing algorithm/);
+      await rejects(generate(null, { clientCertificate: { algorithm } }), /Unsupported signing algorithm/);
+    }
   });
 
   it('should support sha256 algorithm', async function () {
@@ -120,6 +121,82 @@ describe('generate', function () {
     var pems = await generate(null, { algorithm: 'sha512' });
     const cert = new crypto.X509Certificate(pems.cert);
     assert.ok(cert.publicKey, 'can generate sha512 certs');
+  });
+
+  it('rejects curves for RSA and key sizes for EC', async function () {
+    for (const options of [{ curve: 'P-256' }, { keyType: 'rsa', curve: 'P-256' }]) {
+      await rejects(generate(null, options), /curve is only valid for EC keys/);
+    }
+    await rejects(generate(null, { keyType: 'ec', keySize: 2048 }), /keySize is only valid for RSA keys/);
+    await rejects(generate(null, { keyType: 'unknown' }), /Unsupported keyType/);
+  });
+
+  it('validates client options against the inherited or explicit key type', async function () {
+    await rejects(generate(null, { clientCertificate: { curve: 'P-384' } }), /clientCertificate.curve/);
+    await rejects(generate(null, {
+      keyType: 'ec', clientCertificate: { keySize: 2048 }
+    }), /clientCertificate.keySize/);
+    await rejects(generate(null, {
+      keyType: 'ec', clientCertificate: { keyType: 'rsa', curve: 'P-256' }
+    }), /clientCertificate.curve/);
+    await rejects(generate(null, {
+      clientCertificate: { keyType: 'ec' }, clientCertificateKeySize: 2048
+    }), /clientCertificateKeySize/);
+  });
+
+  it('lets clients switch key types without inheriting incompatible options', async function () {
+    const rsa = { keyType: 'rsa', keySize: 2048 };
+    const ec = { keyType: 'ec', curve: 'P-384' };
+    for (const [server, clientCertificate] of [[rsa, ec], [ec, rsa]]) {
+      const { clientcert } = await generate(null, { ...server, clientCertificate });
+      assert.equal(new crypto.X509Certificate(clientcert).publicKey.asymmetricKeyType, clientCertificate.keyType);
+    }
+  });
+
+  it('uses days from the start date independently for server and client certificates', async function () {
+    const notBeforeDate = new Date('2028-02-28T12:00:00Z');
+    const pems = await generate(null, {
+      keyType: 'ec', notBeforeDate, days: 30,
+      clientCertificate: { notBeforeDate, days: 2 }
+    });
+    assert.equal(new crypto.X509Certificate(pems.cert).validToDate.toISOString(), '2028-03-29T12:00:00.000Z');
+    assert.equal(new crypto.X509Certificate(pems.clientcert).validToDate.toISOString(), '2028-03-01T12:00:00.000Z');
+  });
+
+  it('rejects days and notAfterDate together for self-signed and CA-signed certificates', async function () {
+    const { cert, private: key } = await generate(null, { keyType: 'ec' });
+    for (const ca of [undefined, { cert, key }]) {
+      await rejects(generate(null, { ca, days: 7, notAfterDate: new Date('2028-02-01') }), {
+        name: 'TypeError', message: 'Specify either days or notAfterDate, not both'
+      });
+    }
+  });
+
+  it('rejects days and notAfterDate together on a client certificate', async function () {
+    await rejects(generate(null, {
+      clientCertificate: { days: 7, notAfterDate: new Date('2028-02-01') }
+    }), {
+      name: 'TypeError', message: 'Specify either clientCertificate.days or clientCertificate.notAfterDate, not both'
+    });
+  });
+
+  it('allows different expiry options for the server and client', async function () {
+    const notBeforeDate = new Date('2028-01-01');
+    const notAfterDate = new Date('2028-02-01');
+    const pems = await generate(null, {
+      keyType: 'ec', notBeforeDate, notAfterDate, clientCertificate: { notBeforeDate, days: 7 }
+    });
+    assert.deepEqual(new crypto.X509Certificate(pems.cert).validToDate, notAfterDate);
+    assert.deepEqual(new crypto.X509Certificate(pems.clientcert).validToDate, new Date('2028-01-08'));
+  });
+
+  it('defaults client certificates to 365 days across a leap day', async function () {
+    const notBeforeDate = new Date('2028-01-01T00:00:00Z');
+    const { clientcert } = await generate(null, {
+      keyType: 'ec', notBeforeDate, days: 400, clientCertificate: { notBeforeDate }
+    });
+    const client = new crypto.X509Certificate(clientcert);
+    assert.equal(client.validToDate.toISOString(), '2028-12-31T00:00:00.000Z');
   });
 
   it('should default to 365 days validity', async function () {
@@ -234,7 +311,7 @@ describe('generate', function () {
 
   it('should support clientCertificate.algorithm', async function () {
     var pems = await generate(null, {
-      algorithm: 'sha1',  // main cert uses sha1
+      algorithm: 'sha384',  // main cert uses sha384
       clientCertificate: {
         algorithm: 'sha256'  // client cert uses sha256
       }
@@ -455,9 +532,7 @@ describe('generate', function () {
       // but we can verify the cert is valid and can be used
       assert.ok(cert.publicKey, 'should generate valid cert with keyUsage');
       // Verify by using openssl to check extensions
-      const fs = require('fs');
       fs.writeFileSync('/tmp/test-keyusage.crt', pems.cert);
-      const { execSync } = require('child_process');
       const output = execSync('openssl x509 -in /tmp/test-keyusage.crt -text -noout').toString();
       assert.include(output, 'Digital Signature', 'should have digitalSignature');
       assert.include(output, 'Key Encipherment', 'should have keyEncipherment');
